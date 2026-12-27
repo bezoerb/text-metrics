@@ -42,7 +42,7 @@ class TextMetrics {
     text =
       !text && this.el ? _.normalizeWhitespace(_.getText(this.el), ws) : _.prepareText(_.normalizeWhitespace(text, ws));
 
-    return {text, options, overwrites, styles};
+    return {text, options, overwrites, styles, whiteSpace: ws};
   }
 
   /**
@@ -105,7 +105,7 @@ class TextMetrics {
    * @returns {*}
    */
   lines(...args) {
-    const {text, options, overwrites, styles} = this.parseArgs(...args);
+    const {text, options, overwrites, styles, whiteSpace} = this.parseArgs(...args);
 
     const font = _.getFont(this.style, styles);
 
@@ -124,21 +124,14 @@ class TextMetrics {
     const ctx = _.getContext2d(font);
     const styledText = _.getStyledText(text, this.style);
 
-    // Different scenario when break-word is allowed
-    if (wordBreak === 'break-all') {
-      return _.computeLinesBreakAll({
-        ctx,
-        text: styledText,
-        max,
-        wordSpacing,
-        letterSpacing,
-      });
-    }
-
-    return _.computeLinesDefault({
+    const computeLines = wordBreak === 'break-all' ? _.computeLinesBreakAll : _.computeLinesDefault;
+    const noWrap =
+      whiteSpace === 'pre' || (Number.isNaN(max) && (whiteSpace === 'pre-wrap' || whiteSpace === 'break-spaces'));
+    return computeLines({
       ctx,
       text: styledText,
-      max,
+      max: noWrap ? Number.POSITIVE_INFINITY : max,
+      whiteSpace,
       wordSpacing,
       letterSpacing,
     });

@@ -270,4 +270,37 @@ describe('index', () => {
     expect(valuePre).toBe(expected2.width);
     expect(valuePreWrap).toBe(expected2.width);
   });
+
+  test.each(['pre', 'pre-wrap', 'break-spaces'])('preserves spaces when measuring %s', (whiteSpace) => {
+    const metrics = init({whiteSpace, fontFamily: 'sans-serif'});
+    const ctx = getContext2d('400 16px sans-serif');
+
+    for (const text of ['   ', ' a  b ']) {
+      const expected = ctx.measureText(text).width;
+      expect(metrics.width(text)).toBe(expected);
+      expect(metrics.width(text, {multiline: true})).toBe(expected);
+      expect(metrics.lines(text)).toEqual([text]);
+      expect(metrics.lines(text, {width: 1000}, {wordBreak: 'break-all'})).toEqual([text]);
+    }
+  });
+
+  test('preserves spaces around line breaks and respects white-space overrides', () => {
+    const element = document.createElement('div');
+    element.style.whiteSpace = 'pre-wrap';
+    element.textContent = ' a  \n b ';
+    const metrics = init(element, {width: 1000});
+
+    expect(metrics.lines()).toEqual([' a  ', ' b ']);
+    expect(metrics.lines(' a  b ', {}, {whiteSpace: 'normal'})).toEqual(['a b']);
+  });
+
+  test('wraps preserved spaces according to white-space', () => {
+    const metrics = init({width: 1});
+    expect(metrics.lines('a  b', {}, {whiteSpace: 'pre'})).toEqual(['a  b']);
+    expect(metrics.lines('a  b', {}, {whiteSpace: 'pre-wrap'})).toEqual(['a  ', 'b']);
+    expect(metrics.lines('a  b', {}, {whiteSpace: 'break-spaces'})).toEqual(['a ', ' ', 'b']);
+
+    const width = Math.ceil(metrics.width('a b'));
+    expect(metrics.lines('a b  ', {width}, {whiteSpace: 'pre-wrap'})).toEqual(['a b  ']);
+  });
 });

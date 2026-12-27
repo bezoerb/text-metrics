@@ -283,11 +283,9 @@ export function getStyle(element, options) {
  */
 export function normalizeWhitespace(text, ws) {
   switch (ws) {
-    case 'pre': {
-      return text;
-    }
-
-    case 'pre-wrap': {
+    case 'pre':
+    case 'pre-wrap':
+    case 'break-spaces': {
       return text;
     }
 
@@ -437,21 +435,30 @@ function checkBreak(chr) {
   );
 }
 
-export function computeLinesDefault({ctx, text, max, wordSpacing, letterSpacing}) {
-  const addSpacing = addWordAndLetterSpacing(wordSpacing, letterSpacing);
-  const lines = [];
+function isPreservedSpace(chr, whiteSpace) {
+  return (
+    (chr === ' ' || chr === '\t') &&
+    (whiteSpace === 'pre' || whiteSpace === 'pre-wrap' || whiteSpace === 'break-spaces')
+  );
+}
+
+function splitLineParts(text, whiteSpace) {
   const parts = [];
   const breakpoints = [];
-  let line = '';
   let part = '';
+  let afterSpace = false;
 
-  if (!text) {
-    return [];
-  }
-
-  // Compute array of breakpoints
+  // Keep spaces in the text. Wrap after a run in pre-wrap, or after each space in break-spaces.
   for (const chr of text) {
-    const type = checkBreak(chr);
+    const space = isPreservedSpace(chr, whiteSpace);
+    if (afterSpace && chr !== '\n' && (!space || whiteSpace === 'break-spaces')) {
+      parts.push(part);
+      breakpoints.push({chr: '', type: 'BAI'});
+      part = '';
+    }
+
+    afterSpace = space && whiteSpace !== 'pre';
+    const type = space ? false : checkBreak(chr);
     if (part === '' && type === 'BAI') {
       continue;
     }
@@ -470,6 +477,20 @@ export function computeLinesDefault({ctx, text, max, wordSpacing, letterSpacing}
     parts.push(part);
   }
 
+  return {parts, breakpoints};
+}
+
+export function computeLinesDefault({ctx, text, max, wordSpacing, letterSpacing, whiteSpace}) {
+  const addSpacing = addWordAndLetterSpacing(wordSpacing, letterSpacing);
+  const lines = [];
+  let line = '';
+
+  if (!text) {
+    return [];
+  }
+
+  const {parts, breakpoints} = splitLineParts(text, whiteSpace);
+
   // Loop over text parts and compute the lines
   for (const [i, part] of parts.entries()) {
     if (i === 0) {
@@ -486,8 +507,9 @@ export function computeLinesDefault({ctx, text, max, wordSpacing, letterSpacing}
       continue;
     }
 
-    // Measure width
-    const rawWidth = ctx.measureText(line + chr + part).width + addSpacing(line + chr + part);
+    // Hanging spaces in pre-wrap stay on the line but do not force an earlier wrap.
+    const candidate = line + chr + (whiteSpace === 'pre-wrap' ? part.replace(/[ \t]+$/, '') : part);
+    const rawWidth = ctx.measureText(candidate).width + addSpacing(candidate);
     const width = Math.round(rawWidth);
 
     // Still fits in line
@@ -550,7 +572,7 @@ export function computeLinesDefault({ctx, text, max, wordSpacing, letterSpacing}
   return lines;
 }
 
-export function computeLinesBreakAll({ctx, text, max, wordSpacing, letterSpacing}) {
+export function computeLinesBreakAll({ctx, text, max, wordSpacing, letterSpacing, whiteSpace}) {
   const addSpacing = addWordAndLetterSpacing(wordSpacing, letterSpacing);
   const lines = [];
   let line = '';
@@ -561,7 +583,8 @@ export function computeLinesBreakAll({ctx, text, max, wordSpacing, letterSpacing
   }
 
   for (const chr of text) {
-    const type = checkBreak(chr);
+    const space = isPreservedSpace(chr, whiteSpace);
+    const type = space ? false : checkBreak(chr);
     // Mandatory break found (br's converted to \u000A and innerText keeps br's as \u000A
     if (type === 'BK') {
       lines.push(line);
@@ -570,7 +593,7 @@ export function computeLinesBreakAll({ctx, text, max, wordSpacing, letterSpacing
     }
 
     const lineLength = line.length;
-    if (BAI.has(chr) && (lineLength === 0 || BAI.has(line[lineLength - 1]))) {
+    if (type === 'BAI' && (lineLength === 0 || BAI.has(line[lineLength - 1]))) {
       continue;
     }
 
@@ -586,7 +609,7 @@ export function computeLinesBreakAll({ctx, text, max, wordSpacing, letterSpacing
     }
 
     // Needs at least one character
-    if (width > max && [...line].length > 0) {
+    if (width > max && !(space && whiteSpace === 'pre-wrap') && [...line].length > 0) {
       switch (type) {
         case 'SHY': {
           lines.push(line + '-');
